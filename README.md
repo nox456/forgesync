@@ -46,35 +46,42 @@ listed under `Errors` at the end:
 
 ### Status mapping
 
-GitHub and Linear follow different rules. GitHub keeps most statuses you set
-by hand in Notion; Linear always overwrites them, because the Linear issue
-already has a status of its own.
+GitHub and Linear follow different rules. GitHub takes the Story's `Status`
+from the issue's status when it has one, and falls back to the Story's current
+status when it doesn't. Linear always takes it from the issue's workflow state.
 
 #### GitHub
 
-A new Story gets its `Status` from the GitHub issue alone:
+GitHub records a status on each issue. When an issue has one, it decides the
+Story's `Status`, whatever the Story had before:
 
-| GitHub issue state | Linked PR? | Notion `Status` |
-| ------------------ | ---------- | --------------- |
-| Open               | no         | `Not started`   |
-| Open               | yes        | `In PR`         |
-| Closed             | any        | `Done`          |
+| GitHub issue status | Notion `Status` |
+| ------------------- | --------------- |
+| `Backlog`           | `Not started`   |
+| `Todo`              | `Not started`   |
+| `In progress`       | `In progress`   |
+| `In review`         | `In PR`         |
+| `Done`              | `Done`          |
+| `Not planned`       | `Cancelled`     |
+| `Duplicate`         | `Cancelled`     |
 
-On later syncs the Story's current status is taken into account, so most
-manual edits you make in Notion survive:
+A `Status` you edit by hand in Notion is overwritten on the next sync, so
+change it on the GitHub issue instead.
 
-- **Open issue, no status or `Not started`:** GitHub decides — `In PR` with a
-  linked PR, `Not started` without one.
-- **Open issue, `In progress`:** promoted to `In PR` as soon as a PR is linked.
-  This is the only case where GitHub overrides a status you set by hand.
-- **Open issue, any other status** (`Done`, `Cancelled`, `In PR`): kept.
-- **Closed issue:** becomes `Done`, unless you set it to `Cancelled`.
+When the issue has no status — GitHub issue statuses are in public preview, and
+a repository outside it returns none — the Story's current status is taken into
+account, so most manual edits survive:
+
+- **Open issue, Story has no status or `Not started`:** GitHub decides — `In PR`
+  with a linked PR, `Not started` without one.
+- **Open issue, Story in `In progress`:** promoted to `In PR` as soon as a PR
+  is linked.
+- **Open issue, Story in any other status** (`Done`, `Cancelled`, `In PR`): kept.
+- **Closed issue:** becomes `Done`, unless the Story is `Cancelled`.
+
+A status outside the seven is treated as no status.
 
 A PR counts as linked when it closes the issue; draft PRs don't count.
-
-`forgesync` never writes `In progress` for a GitHub issue. You set it in
-Notion to mark that you've started work, and the sync promotes it to `In PR`
-when a PR appears.
 
 #### Linear
 

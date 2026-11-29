@@ -51,6 +51,10 @@ update `teamKey` by hand: until you do, that Project's issues are skipped.
 
 The `Status` options must exist with exactly those names — Notion rejects a
 write to an option it doesn't know, so a database missing `In PR` fails on the
-first open issue that has a PR linked. `In progress` has to exist too:
-`forgesync` writes it for started Linear issues, and on GitHub issues you set
-it by hand and the sync promotes it to `In PR` when a PR is linked.
+first open issue that has a PR linked. `In progress` and `In PR` have to exist
+even for a GitHub-only setup: `forgesync` writes them from the issue's own
+status (`In progress` for an issue in `In progress`, `In PR` for one in
+`In review`), and for started Linear issues. When a GitHub issue has no status,
+the sync falls back to the old rules: it computes the Story's `Status` from the
+Story's current value and the linked PR, and a closed issue becomes `Done`
+unless the Story is `Cancelled`.
