@@ -1,5 +1,9 @@
 package github
 
+// This file imports internal/sync and internal/status on purpose: the flow test
+// drives the real adapter through the engine and the collector, and package
+// github is the only place that can point the adapter at a fake GitHub server.
+// The dependency is test-only; production github still imports only shared.
 import (
 	"context"
 	"fmt"
