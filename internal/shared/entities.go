@@ -50,6 +50,7 @@ type Issue struct {
 	URL         string
 	Body        string
 	State       string
+	Status      string // GitHub issue status name; empty when the API returns null
 	Provider    Provider
 	Labels      []string
 	Scope       string

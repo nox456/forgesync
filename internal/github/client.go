@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,68 +31,117 @@ func NewClient(token string) (*Client, error) {
 	}, nil
 }
 
+type issueWithStatus struct {
+	*github.Issue
+	Status *githubIssueStatus `json:"status"`
+}
+
+type githubIssueStatus struct {
+	Name     string `json:"name"`
+	Category string `json:"category"`
+}
+
 func (c *Client) FetchAssignedIssues(ctx context.Context, repoName string) ([]shared.Issue, error) {
 	var issues []shared.Issue
 
-	issuesResponse := c.gh.Issues.ListAllIssuesIter(ctx, &github.ListAllIssuesOptions{
-		State: "all",
-		Since: time.Now().AddDate(0, 0, -7),
-	})
-
-	for issueResponse, err := range issuesResponse {
+	since := time.Now().AddDate(0, 0, -7)
+	page := 0
+	for {
+		issuesResponse, response, err := c.listAssignedIssues(ctx, since, page)
 		if err != nil {
 			return nil, err
 		}
 
-		if repoName != "" && !strings.EqualFold(issueResponse.Repository.GetFullName(), repoName) {
-			continue
-		}
-
-		issueLabels := make([]string, len(issueResponse.Labels))
-		for i, label := range issueResponse.Labels {
-			issueLabels[i] = *label.Name
-		}
-
-		if issueResponse.IsPullRequest() {
-			continue
-		}
-
-		var closedAt *time.Time
-		if issueResponse.ClosedAt != nil {
-			closedAt = &issueResponse.ClosedAt.Time
-		}
-
-		owner := *issueResponse.Repository.Owner.Login
-		repo := *issueResponse.Repository.Name
-
-		hasLinkedPR := false
-
-		if *issueResponse.State == "open" {
-			hasLinkedPR, err = c.hasLinkedPR(ctx, owner, repo, *issueResponse.Number)
-			if err != nil {
-				return nil, err
+		for _, issueResponse := range issuesResponse {
+			if repoName != "" && !strings.EqualFold(issueResponse.Repository.GetFullName(), repoName) {
+				continue
 			}
+
+			issueLabels := make([]string, len(issueResponse.Labels))
+			for i, label := range issueResponse.Labels {
+				issueLabels[i] = *label.Name
+			}
+
+			if issueResponse.IsPullRequest() {
+				continue
+			}
+
+			var closedAt *time.Time
+			if issueResponse.ClosedAt != nil {
+				closedAt = &issueResponse.ClosedAt.Time
+			}
+
+			owner := *issueResponse.Repository.Owner.Login
+			repo := *issueResponse.Repository.Name
+
+			hasLinkedPR := false
+
+			if *issueResponse.State == "open" {
+				hasLinkedPR, err = c.hasLinkedPR(ctx, owner, repo, *issueResponse.Number)
+				if err != nil {
+					return nil, err
+				}
+			}
+
+			status := ""
+			if issueResponse.Status != nil {
+				status = issueResponse.Status.Name
+			}
+
+			issue := shared.Issue{
+				Identifier:  fmt.Sprintf("#%d", *issueResponse.Number),
+				Title:       *issueResponse.Title,
+				URL:         *issueResponse.HTMLURL,
+				Body:        normalizeGithubBody(issueResponse.GetBody()),
+				State:       *issueResponse.State,
+				Status:      status,
+				Labels:      issueLabels,
+				Scope:       fmt.Sprintf("%s/%s", owner, repo),
+				Provider:    shared.ProviderGithub,
+				UpdatedAt:   (*issueResponse.UpdatedAt).Time,
+				CreatedAt:   (*issueResponse.CreatedAt).Time,
+				ClosedAt:    closedAt,
+				HasLinkedPR: hasLinkedPR,
+			}
+			slog.Debug(fmt.Sprintf("[GITHUB]: Issue found - Identifier: %s Title: %s Scope: %s", issue.Identifier, issue.Title, issue.Scope))
+			issues = append(issues, issue)
 		}
 
-		issue := shared.Issue{
-			Identifier:  fmt.Sprintf("#%d", *issueResponse.Number),
-			Title:       *issueResponse.Title,
-			URL:         *issueResponse.HTMLURL,
-			Body:        normalizeGithubBody(issueResponse.GetBody()),
-			State:       *issueResponse.State,
-			Labels:      issueLabels,
-			Scope:       fmt.Sprintf("%s/%s", owner, repo),
-			Provider:    shared.ProviderGithub,
-			UpdatedAt:   (*issueResponse.UpdatedAt).Time,
-			CreatedAt:   (*issueResponse.CreatedAt).Time,
-			ClosedAt:    closedAt,
-			HasLinkedPR: hasLinkedPR,
+		if response.NextPage == 0 {
+			break
 		}
-		slog.Debug(fmt.Sprintf("[GITHUB]: Issue found - Identifier: %s Title: %s Scope: %s", issue.Identifier, issue.Title, issue.Scope))
-		issues = append(issues, issue)
+		page = response.NextPage
 	}
 
 	return issues, nil
+}
+
+// listAssignedIssues fetches one page of GET /issues, decoding the status field
+// the pinned go-github version drops.
+func (c *Client) listAssignedIssues(ctx context.Context, since time.Time, page int) ([]*issueWithStatus, *github.Response, error) {
+	query := url.Values{
+		"filter": {"assigned"},
+		"state":  {"all"},
+		"since":  {since.Format(time.RFC3339)},
+	}
+	if page > 0 {
+		query.Set("page", strconv.Itoa(page))
+	}
+
+	req, err := c.gh.NewRequest(ctx, "GET", "issues", nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	req.URL.RawQuery = query.Encode()
+	req.Header.Set("Accept", "application/vnd.github.squirrel-girl-preview")
+
+	var issues []*issueWithStatus
+	response, err := c.gh.Do(req, &issues)
+	if err != nil {
+		return nil, response, err
+	}
+
+	return issues, response, nil
 }
 
 func (c *Client) hasLinkedPR(ctx context.Context, owner, repo string, number int) (bool, error) {
