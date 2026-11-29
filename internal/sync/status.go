@@ -23,7 +23,30 @@ func ComputeStatus(issue shared.Issue, previousStatus string) string {
 	return statusNotStarted
 }
 
+// githubStatusToStory returns the Notion status for a GitHub status name and
+// whether the name is one of the seven defaults.
+func githubStatusToStory(status string) (string, bool) {
+	switch status {
+	case "Backlog", "Todo":
+		return statusNotStarted, true
+	case "In progress":
+		return statusInProgress, true
+	case "In review":
+		return statusInPR, true
+	case "Done":
+		return statusDone, true
+	case "Not planned", "Duplicate":
+		return statusCancelled, true
+	}
+
+	return "", false
+}
+
 func computeGithubStatus(issue shared.Issue, previousStatus string) string {
+	if status, ok := githubStatusToStory(issue.Status); ok {
+		return status
+	}
+
 	switch issue.State {
 	case "open":
 		if previousStatus == "" || previousStatus == statusNotStarted {
