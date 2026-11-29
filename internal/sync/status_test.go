@@ -118,6 +118,66 @@ func TestComputeStatus(t *testing.T) {
 	}
 }
 
+// A recognized GitHub issue status decides the Story's status on its own: the
+// seven defaults map through the table (FR-1), and the mapped value replaces
+// whatever set the previous status, manual or not (FR-2).
+func TestComputeStatusFromGithubIssueStatus(t *testing.T) {
+	githubStatusIssue := func(status string) shared.Issue {
+		return shared.Issue{Provider: shared.ProviderGithub, State: "open", Status: status}
+	}
+
+	cases := []struct {
+		name           string
+		issue          shared.Issue
+		previousStatus string
+		want           string
+	}{
+		// happy path: one case per row of the PRD's FR-1 mapping table
+		{name: "backlog maps to not started", issue: githubStatusIssue("Backlog"), want: "Not started"},
+		{name: "todo maps to not started", issue: githubStatusIssue("Todo"), want: "Not started"},
+		{name: "in progress maps to in progress", issue: githubStatusIssue("In progress"), want: "In progress"},
+		{name: "in review maps to in PR", issue: githubStatusIssue("In review"), want: "In PR"},
+		{name: "done maps to done", issue: githubStatusIssue("Done"), want: "Done"},
+		{name: "not planned maps to cancelled", issue: githubStatusIssue("Not planned"), want: "Cancelled"},
+		{name: "duplicate maps to cancelled", issue: githubStatusIssue("Duplicate"), want: "Cancelled"},
+		// edge cases: the issue wins over the previous status, whatever set it
+		{
+			name:           "a todo issue replaces a manual in progress",
+			issue:          githubStatusIssue("Todo"),
+			previousStatus: "In progress",
+			want:           "Not started",
+		},
+		{
+			name:           "an in progress issue replaces a manual done",
+			issue:          githubStatusIssue("In progress"),
+			previousStatus: "Done",
+			want:           "In progress",
+		},
+		{
+			name:           "a backlog issue replaces a manual cancelled",
+			issue:          githubStatusIssue("Backlog"),
+			previousStatus: "Cancelled",
+			want:           "Not started",
+		},
+		{
+			name:           "a not planned issue replaces a manual not started",
+			issue:          githubStatusIssue("Not planned"),
+			previousStatus: "Not started",
+			want:           "Cancelled",
+		},
+		// error path: none — the table is total; every name either maps or falls through.
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ComputeStatus(tc.issue, tc.previousStatus)
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("ComputeStatus(%+v, %q) mismatch (-want +got):\n%s", tc.issue, tc.previousStatus, diff)
+			}
+		})
+	}
+}
+
 func TestComputeStatusLinear(t *testing.T) {
 	linear := func(state string, hasLinkedPR bool) shared.Issue {
 		return shared.Issue{Provider: shared.ProviderLinear, State: state, HasLinkedPR: hasLinkedPR}
